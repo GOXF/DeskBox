@@ -420,6 +420,8 @@ internal sealed partial class MappedDesktopSurfaceController : IDisposable
             return;
         }
 
+        EnsureWallpaperBackdrop(listView);
+
         var areas = new List<Win32Helper.RECT>();
         foreach (var monitor in Win32Helper.GetMonitorWorkAreaInfos())
         {
@@ -499,7 +501,9 @@ internal sealed partial class MappedDesktopSurfaceController : IDisposable
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static IntPtr HostWindowProcedure(IntPtr window, uint message, IntPtr wParam, IntPtr lParam) =>
-        message == 0x0014 ? new IntPtr(1) : DefWindowProc(window, message, wParam, lParam);
+        message is WmEraseBackground or WmPrintClient
+            ? new IntPtr(PaintWallpaper(window, wParam) || message == WmEraseBackground ? 1 : 0)
+            : DefWindowProc(window, message, wParam, lParam);
 
     private void Fail(string message)
     {
