@@ -42,4 +42,30 @@ internal static partial class MappedDesktopSurfaceNativeMethods
 
     [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial IntPtr GetModuleHandle(string? name);
+
+    [LibraryImport("comctl32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool SetWindowSubclass(IntPtr window, IntPtr procedure, nuint id, nuint data);
+
+    [LibraryImport("comctl32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool RemoveWindowSubclass(IntPtr window, IntPtr procedure, nuint id);
+
+    [LibraryImport("comctl32.dll")]
+    internal static partial IntPtr DefSubclassProc(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool PaintDesktop(IntPtr deviceContext);
+
+    [LibraryImport("user32.dll")]
+    internal static partial IntPtr WindowFromDC(IntPtr deviceContext);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool OffsetViewportOrgEx(IntPtr deviceContext, int x, int y, out Win32Helper.POINT previous);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool SetViewportOrgEx(IntPtr deviceContext, int x, int y, out Win32Helper.POINT previous);
 }
