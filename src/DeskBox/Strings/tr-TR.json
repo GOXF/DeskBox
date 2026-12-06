@@ -5629,5 +5629,11 @@
   "ShellMenu.MoreWidgetsDialog.Title": "Hedef dosya widget'ını seçin",
   "ShellMenu.MoreWidgetsDialog.Confirm": "Gönder",
   "ShellMenu.MoreWidgetsDialog.Cancel": "İptal",
-  "ShellMenu.Notice.ElevatedFileOperationRejected": "DeskBox yönetici olarak çalıştığı için Dosya Gezgini menüsündeki dosya komutları (“DeskBox'a Gönder”, “Widget olarak bağla”) kullanılamıyor. Dosyalarınız taşınmadı."
+  "ShellMenu.Notice.ElevatedFileOperationRejected": "DeskBox yönetici olarak çalıştığı için Dosya Gezgini menüsündeki dosya komutları (“DeskBox'a Gönder”, “Widget olarak bağla”) kullanılamıyor. Dosyalarınız taşınmadı.",
+  "MappedOrganize.Menu.AutoAssign": "Yeni masaüstü dosyalarını otomatik sırala",
+  "MappedOrganize.Menu.DissolveAll": "Eşlemeli düzenlemeden çık (masaüstü simgelerini geri getir)",
+  "MappedOrganize.Menu.OrganizeNow": "Şimdi düzenle",
+  "MappedOrganize.Preview.MapOnly": "Yalnızca eşle, dosyaları taşıma",
+  "MappedOrganize.Preview.MapOnlyDescription": "Dosyalar Masaüstü klasöründe kalır; widget'lar yalnızca hangi öğeleri gösterdiklerini kaydeder. Eşlemeli widget'lar varken yerel masaüstü simgeleri gizlenir; sonuncusu kaldırıldığında veya DeskBox kapandığında geri gelir.",
+  "MappedOrganize.Result.Success": "{0} öğe {1} widget'a eşlendi. Dosyalar Masaüstü klasöründe kalıyor."
 }
