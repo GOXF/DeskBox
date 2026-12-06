@@ -135,17 +135,6 @@ public partial class App : Application
     private IntPtr _folderPickerHelperWindowHandle;
     private Window? _xamlLoopLifelineWindow;
 
-
-
-
-
-
-
-
-
-
-
-
     private OnboardingWindow? _onboardingWindow;
     private ElevationNoticeWindow? _elevationNoticeWindow;
     private RecoveryOfferWindow? _recoveryOfferWindow;
@@ -178,6 +167,8 @@ public partial class App : Application
     private SearchFeatureRuntime? _searchFeatureRuntime;
     private ClipboardFeatureRuntime? _clipboardFeatureRuntime;
     private ClipboardHistoryService? _clipboardHistoryService;
+    private UIAccessRelayService? _uiAccessRelayService;
+    internal UIAccessRelayService? UIAccessRelayService => _uiAccessRelayService;
     internal ClipboardHistoryService ClipboardHistoryService => EnsureClipboardHistoryService();
     private BackupSettingsCoordinator? _backupSettings;
     private BackupRestoreActions? _backupRestoreActions;
@@ -469,8 +460,7 @@ public partial class App : Application
 
         Log("App() constructor start");
         string[] commandLineArgs = effectiveCommandLineArgs;
-        _processStartupLaunchDetected = StartupLaunchPolicy.IsStartupLaunch(
-            commandLineArgs, SingleInstanceAndActivationInterop.TryGetPackagedProtocolUri(Log), IsStartupTaskActivation());
+        _processStartupLaunchDetected = DetectConstructorStartupLaunch(commandLineArgs);
         bool notificationLaunch = NativeNotificationActivationBootstrap.IsNotificationLaunch(
             commandLineArgs);
 
@@ -638,6 +628,14 @@ public partial class App : Application
                 {
                     DeskBoxProtocolActivationService.StorePendingProtocolUri(protocolUri);
                     Log($"[Protocol] Forwarded deskbox:// URI to running instance uri={protocolUri}");
+                }
+                else if (commandLineArgs.Any(static a => string.Equals(
+                             a.Trim().Trim('"'),
+                             DeskBox.Services.ShellIntegration.ShellContextMenuConstants.ShellQueueArgument,
+                             StringComparison.OrdinalIgnoreCase)))
+                {
+                    DeskBoxProtocolActivationService.StorePendingProtocolUriIfEmpty(
+                        DeskBox.Services.ShellIntegration.ShellContextMenuConstants.ShellQueueProtocolUri);
                 }
 
                 // The updater restarts the app with the update-result
@@ -1107,7 +1105,7 @@ public partial class App : Application
         string? dir = Path.GetDirectoryName(EffectiveLogPath);
         if (dir is not null)
         {
-            if (string.Equals(Path.GetFileName(Path.TrimEndingDirectorySeparator(dir)), DeskBoxDataPathService.StoreDurableSubdirectoryName, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(Path.GetFileName(Path.TrimEndingDirectorySeparator(dir)), DeskBoxDataPathService.LegacyStoreDurableSubdirectoryName, StringComparison.OrdinalIgnoreCase))
                 DeskBox.Platform.StoreUserAssetMigrationFileOps.EnsureHiddenDirectory(dir);
             else
                 Directory.CreateDirectory(dir);
@@ -1120,25 +1118,6 @@ public partial class App : Application
     {
         return !string.IsNullOrWhiteSpace(value) &&
                value.Trim() is "1" or "true" or "TRUE" or "yes" or "YES" or "on" or "ON";
-    }
-
-    private static bool IsStartupTaskActivation()
-    {
-        if (!AppDistributionService.Current.IsPackaged)
-            return false;
-        try
-        {
-            // The platform API does not enter Windows App SDK notification
-            // deserialization. Startup detection must also work if notifications
-            // cannot be registered on this machine.
-            return Windows.ApplicationModel.AppInstance.GetActivatedEventArgs()?.Kind ==
-                   Windows.ApplicationModel.Activation.ActivationKind.StartupTask;
-        }
-        catch (Exception ex)
-        {
-            Log($"Failed to inspect startup-task activation: {ex.Message}");
-            return false;
-        }
     }
 
     private static string? TryGetPackagedLaunchArguments()
@@ -1410,7 +1389,7 @@ public partial class App : Application
             return;
         }
         _isLaunched = true;
-        DesktopToastHudService.Shared.ConfigureOpenSettings(ShowSettings, () => ThemeService?.EffectiveTheme);
+        DesktopToastHudService.Shared.ConfigureOpenSettings(ShowSettings, () => ThemeService?.EffectiveTheme, EnsureXamlLoopLifelineIfNoOtherWindows);
         ConfigureCustomWidgetHostActionBridge();
 
         bool startupTaskActivation = IsStartupTaskActivation();
@@ -1491,7 +1470,7 @@ public partial class App : Application
 
             _backupRuntime = new BackupRuntime(
                 new BackupBackend(SettingsService, DataBackupService, CloudBackupService),
-                new DispatcherBackupTimer(UiDispatcherQueue),
+                CreateSmartDispatcherBackupTimer(),
                 completion =>
                 {
                     string line = $"[BackupRuntime] kind={completion.Kind} scheduled={completion.Scheduled} " +
@@ -1667,7 +1646,7 @@ public partial class App : Application
                 ShutdownForRestartAsync);
             _backupSettings = new BackupSettingsCoordinator(
                 SettingsService, DataBackupService, CloudBackupService, _backupRestoreActions,
-                () => _backupRuntime?.RefreshOptions());
+                OnBackupSettingsChanged);
             _appearanceSettings = new AppearanceSettingsCoordinator(SettingsService);
             _capsuleSettings = new CapsuleSettingsCoordinator(SettingsService);
             _interactionSettings = new InteractionSettingsCoordinator(SettingsService);
@@ -1714,6 +1693,16 @@ public partial class App : Application
             RunOptionalStartupStep("lifecycle-recovery-watcher", InitializeLifecycleRecoveryWatcher);
 
             await themeTask;
+
+            await RunOptionalStartupStepAsync("uiaccess-relay", async () =>
+            {
+                _uiAccessRelayService = new UIAccessRelayService(
+                    DeskBoxDataPathService.Current.InstanceScope,
+                    preCaptureClipboardExternalWindow: externalHwnd =>
+                        _clipboardHistoryService?.CaptureExternalForegroundWindow(externalHwnd),
+                    onActiveStateChanged: OnUIAccessRelayStateChanged);
+                _ = await _uiAccessRelayService.TryStartAsync();
+            });
 
             // The search shell is lightweight. Everything owns the filename index;
             // DeskBox does not scan, preload, or watch the filesystem at startup.
@@ -1868,6 +1857,9 @@ public partial class App : Application
             {
                 await widgetManager.RestoreWidgetsAsync();
                 InitializeMappedOrganize(widgetManager);
+#if DESKBOX_PGO_INSTRUMENTATION
+                PgoProfileSeedRunner.ScheduleInteractiveWarmupIfEnabled(this);
+#endif
             }
             catch (Exception ex)
             {
@@ -2031,6 +2023,7 @@ public partial class App : Application
                     OrganizerService,
                     widgetManager);
                 DesktopAutoOrganizationWatcher.ItemOrganized += ShowDesktopAutoOrganizationNotification;
+                DesktopAutoOrganizationWatcher.ShortcutAutoUpdated += ShowDesktopShortcutAutoUpdateNotification;
                 DesktopAutoOrganizationWatcher.AutoOrganizationTargetUnavailable +=
                     ShowDesktopAutoOrganizationTargetUnavailableNotification;
                 if (SuppressFileMutatingStartup)
@@ -2140,16 +2133,7 @@ public partial class App : Application
                         TrayHostWindowHandle);
                 }
             });
-            RunOptionalStartupStep("monitor-occlusion-tracker", () =>
-            {
-                _monitorOcclusionTracker = new MonitorOcclusionTracker(
-                    UiDispatcherQueue,
-                    IsInProcessDeskBoxWindow);
-                _monitorOcclusionTracker.OccludedMonitorsChanged += OnOccludedMonitorsChanged;
-                _monitorOcclusionTracker.Start();
-                WidgetManager?.AttachMonitorOcclusionRefresh(RefreshMonitorOcclusionNow);
-                WidgetManager?.ApplyMonitorOcclusionState(_monitorOcclusionTracker.OccludedMonitors);
-            });
+            RunOptionalStartupStep("monitor-occlusion-tracker", InitializeMonitorOcclusionAndCompositorHooks);
             RunOptionalStartupStep("virtual-display-advisor", () =>
                 VirtualDisplayAdvisor.WarnIfPrimaryDisplayIsVirtual(
                     (titleKey, bodyKey) => ShowSettingsNotification(
@@ -2178,7 +2162,7 @@ public partial class App : Application
                     string.Join(' ', _normalizedLaunchCommandLineArgs.Length > 0
                         ? _normalizedLaunchCommandLineArgs
                         : Environment.GetCommandLineArgs()));
-            if (firstLaunchJumpArg is not null)
+            if (!IsStartupMode && firstLaunchJumpArg is not null)
             {
                 SafeFireAndForget(
                     () => JumpListService.HandleActivationAsync(firstLaunchJumpArg),
@@ -2187,7 +2171,7 @@ public partial class App : Application
 
             RunOptionalStartupStep("idle-memory-maintenance", StartVisibleIdleMemoryMaintenance);
             RunOptionalStartupStep("quiescence-working-set-trim", StartQuiescenceWorkingSetTrim);
-            if (!string.IsNullOrWhiteSpace(updateInstallOutcome))
+            if (!IsStartupMode && !string.IsNullOrWhiteSpace(updateInstallOutcome))
             {
                 RunOptionalStartupStep("update-install-result", () =>
                 {
@@ -2378,6 +2362,20 @@ public partial class App : Application
             $"explorerReady={explorerDesktopReady}");
         widgetManager.RefreshVisibleWidgetDesktopLayers(
             "startup-explorer-desktop-ready");
+    }
+
+    private void OnUIAccessRelayStateChanged()
+    {
+        if (IsShuttingDown)
+        {
+            return;
+        }
+
+        GlobalHotkeyService?.RefreshRegistration();
+        _searchHotkeyService?.RefreshRegistration();
+        _clipboardHotkeyService?.RefreshRegistration();
+        DesktopDoubleClickActivationService?.RefreshRegistration();
+        OnSettingsIpcHotkeyRegistrationChanged();
     }
 
     private void InitializeGlobalHotkeyService(LocalizationService localizationService)
@@ -2795,6 +2793,7 @@ public partial class App : Application
                 DesktopDoubleClickActivationService?.RefreshRegistration();
                 _searchHotkeyService?.RefreshRegistration();
                 _clipboardHotkeyService?.RefreshRegistration();
+                _clipboardHistoryService?.RefreshChordObserverRegistration();
             }
             catch (Exception ex)
             {
@@ -2974,16 +2973,15 @@ public partial class App : Application
 
             try
             {
-                bool catalogUpdated = await DeskBox.Services.CustomWidgetRemoteCatalogService.Shared
-                    .RefreshInBackgroundAsync()
-                    .ConfigureAwait(false);
-                _ = await DeskBox.Services.CustomWidgetRemotePromptService.Shared
-                    .RefreshInBackgroundAsync()
-                    .ConfigureAwait(false);
-
-                if (catalogUpdated)
+                if (HasAnyLiveCustomWidgetConfigured())
                 {
-                    Log("[WidgetCatalog] Applied remote template catalog OTA update.");
+                    bool catalogUpdated = await DeskBox.Services.CustomWidgetRemoteCatalogService.Shared
+                        .RefreshInBackgroundAsync()
+                        .ConfigureAwait(false);
+                    if (catalogUpdated)
+                    {
+                        Log("[WidgetCatalog] Applied remote template catalog OTA update.");
+                    }
                 }
             }
             catch (Exception ex)
@@ -3328,15 +3326,7 @@ public partial class App : Application
                      "desktop-organization",
                      StringComparison.OrdinalIgnoreCase))
         {
-            if (notificationArguments.TryGetValue("action", out string? action) &&
-                string.Equals(action, "undo", StringComparison.OrdinalIgnoreCase) &&
-                notificationArguments.TryGetValue("historyId", out string? historyId))
-            {
-                _ = UndoDesktopOrganizationFromNotificationAsync(historyId);
-                return;
-            }
-
-            _ = RaiseTrayWidgetsAsync();
+            HandleDesktopOrganizationNotificationActivation(notificationArguments);
         }
         else if (notificationArguments.TryGetValue("type", out string? updateNotificationType) &&
                  string.Equals(
@@ -3936,74 +3926,6 @@ public partial class App : Application
     private NativeAppNotificationActivation? ReadCurrentNativeNotificationActivation() =>
         _nativeNotificationService?.ReadCurrentActivation();
 
-    private static void StorePendingJumpListArgument(string argument)
-    {
-        try
-        {
-            Directory.CreateDirectory(DeskBoxDataPathService.Current.RootPath);
-            File.WriteAllText(PendingJumpListArgumentPath, argument);
-            Log($"[JumpList] Forwarded jump list activation to running instance arg={argument}");
-        }
-        catch (Exception ex)
-        {
-            Log($"[JumpList] Failed to forward jump list activation: {ex}");
-        }
-    }
-
-    private static void StorePendingUpdateInstallResult(string outcome)
-    {
-        try
-        {
-            Directory.CreateDirectory(DeskBoxDataPathService.Current.RootPath);
-            File.WriteAllText(PendingUpdateInstallResultPath, outcome);
-            Log($"[Update] Forwarded update install result to running instance outcome={outcome}");
-        }
-        catch (Exception ex)
-        {
-            Log($"[Update] Failed to forward update install result: {ex}");
-        }
-    }
-
-    private static string? TakePendingUpdateInstallResult()
-    {
-        try
-        {
-            if (!File.Exists(PendingUpdateInstallResultPath))
-            {
-                return null;
-            }
-
-            string outcome = File.ReadAllText(PendingUpdateInstallResultPath);
-            File.Delete(PendingUpdateInstallResultPath);
-            return NormalizeUpdateInstallOutcome(outcome);
-        }
-        catch (Exception ex)
-        {
-            Log($"[Update] Failed to take pending update install result: {ex.Message}");
-            return null;
-        }
-    }
-
-    private static string? TakePendingJumpListArgument()
-    {
-        try
-        {
-            if (!File.Exists(PendingJumpListArgumentPath))
-            {
-                return null;
-            }
-
-            string argument = File.ReadAllText(PendingJumpListArgumentPath);
-            File.Delete(PendingJumpListArgumentPath);
-            return string.IsNullOrWhiteSpace(argument) ? null : argument;
-        }
-        catch (Exception ex)
-        {
-            Log($"[JumpList] Failed to read forwarded jump list activation: {ex}");
-            return null;
-        }
-    }
-
     private void OnUpdateCheckCompleted(AppUpdateCheckResult result)
     {
         if (UiDispatcherQueue is { HasThreadAccess: false } dispatcherQueue)
@@ -4349,6 +4271,8 @@ public partial class App : Application
             await HandleProtocolActivationUriAsync(pendingProtocolUri);
         }
 
+        _ = await DrainPendingShellContextMenuCommandsAsync();
+
         string? pendingUpdateInstallOutcome = TakePendingUpdateInstallResult();
         if (!string.IsNullOrWhiteSpace(pendingUpdateInstallOutcome))
         {
@@ -4405,6 +4329,11 @@ public partial class App : Application
                 if (!string.IsNullOrWhiteSpace(pendingProtocolUri))
                 {
                     await HandleProtocolActivationUriAsync(pendingProtocolUri);
+                    activationHandled = true;
+                }
+
+                if (await DrainPendingShellContextMenuCommandsAsync())
+                {
                     activationHandled = true;
                 }
 
@@ -4529,6 +4458,11 @@ public partial class App : Application
                 case NativeNotificationActivationEnvelopeTakeDisposition.Consumed
                     when takeResult.Envelope is { } envelope:
                     handled = true;
+                    if (ShouldDiscardPreBootNotificationEnvelopeOnStartup(envelope))
+                    {
+                        break;
+                    }
+
                     Log(
                         $"[Notification] Consumed forwarded activation envelope " +
                         $"envelope={envelope.EnvelopeId} sourcePid={envelope.SourceProcessId} " +
@@ -4764,14 +4698,7 @@ public partial class App : Application
     {
         // SettingsChanged can arrive off the UI thread and the notification
         // callback owns UI objects, so marshal through the app dispatcher.
-        UiDispatcherQueue?.TryEnqueue(() =>
-            MaterialCapabilityAdvisor.WarnIfMaterialDegraded(
-                SettingsService.Settings.WidgetShell.WidgetMaterialType,
-                (titleKey, bodyKey) => ShowSettingsNotification(
-                    titleKey,
-                    bodyKey,
-                    TrayBalloonIconKind.Warning,
-                    "AppearanceMaterialSettings")));
+        NotifyCompositorAndMaterialCapabilitiesChanged();
     }
 
     private bool IsAnyScheduledBackupEnabled()
@@ -4796,13 +4723,14 @@ public partial class App : Application
             return;
         }
 
+        _backupRuntime?.RefreshOptions(checkSchedule: true);
         if (!_backupTimerStarted && IsAnyScheduledBackupEnabled())
         {
             _backupRuntime?.Start();
             _backupTimerStarted = true;
         }
 
-        _backupRuntime?.RefreshOptions(checkSchedule: true);
+        _dispatcherBackupTimer?.RefreshSchedule();
     }
 
     private void StartAutomaticBackupTimer()
@@ -4812,6 +4740,7 @@ public partial class App : Application
             return;
         }
 
+        _backupRuntime?.RefreshOptions();
         _backupRuntime?.Start();
         _backupTimerStarted = true;
     }
@@ -5115,12 +5044,12 @@ public partial class App : Application
         _ = JumpListService.ConfigureAsync(LocalizationService);
     }
 
-    private void OpenSettings()
+    private void OpenSettings([System.Runtime.CompilerServices.CallerMemberName] string? caller = null)
     {
 #if DESKBOX_NATIVE_AOT && DESKBOX_AOT_SMOKE_HARNESS
         OpenInProcessSettingsForSmoke();
 #else
-        ShowSettingsViaHost(null, null);
+        ShowSettingsViaHost(null, null, caller: caller);
 #endif
     }
 
@@ -5835,13 +5764,11 @@ public partial class App : Application
             return;
         }
 
-        bool shouldRescheduleForVisibleSession = false;
-        EffectivePerformanceSettings? nextPerformance = null;
+        TimeSpan? nextScheduleDelay = null;
         try
         {
             EffectivePerformanceSettings performance =
                 PerformanceSettingsPolicy.Resolve(SettingsService.Settings);
-            nextPerformance = performance;
             if (!ConfigureVisibleIdleMemoryTracker(performance))
             {
                 return;
@@ -5850,7 +5777,11 @@ public partial class App : Application
             int visibleIdleDelaySeconds =
                 performance.VisibleIdleCacheCleanupDelaySeconds;
             var activity = CaptureMemoryCleanupActivity();
-            shouldRescheduleForVisibleSession = activity.HasVisibleWidgets;
+            if (!activity.HasVisibleWidgets)
+            {
+                return;
+            }
+
             bool isVisibleIdleCandidate =
                 MemoryCleanupPolicy.IsVisibleIdleCandidate(activity);
             DateTimeOffset maintenanceDueAt = DateTimeOffset.UtcNow;
@@ -5858,6 +5789,11 @@ public partial class App : Application
                     maintenanceDueAt,
                     isVisibleIdleCandidate))
             {
+                if (!_visibleIdleMemoryTracker.IsEpisodeSettled)
+                {
+                    nextScheduleDelay = GetVisibleIdleMaintenanceScheduleDelay(performance);
+                }
+
                 return;
             }
 
@@ -5869,9 +5805,14 @@ public partial class App : Application
             WidgetTextShadow.CompactTrackedReferences();
             LocalizationService?.TrimInactiveLocaleDictionaries();
             CitySearchService.ReleaseIdleCache(force: false);
+            if (ClipboardOcrService.ReleaseIdleEngine(TimeSpan.FromSeconds(60)))
+            {
+                RequestDeferredFeatureMemoryReclaim("ocr-engine-idle");
+            }
             TodoWidgetStore.ClearSnapshotCache();
             CustomWidgetDataStore.TrimInMemoryPayloads();
-            DeskBox.Services.Lyrics.LocalFileLyricsProvider.TrimIdleDirectoryIndex();
+            TimeSpan? lyricsPendingDelay =
+                DeskBox.Services.Lyrics.LocalFileLyricsProvider.TrimIdleDirectoryIndex();
             WidgetManager?.ReleaseIdleWidgetDetachPlacementPreview();
             WidgetManager?.RunLongHiddenNoRebuildMaintenance();
             if (string.Equals(
@@ -5894,9 +5835,12 @@ public partial class App : Application
                 out long privateBytesAfter);
             _visibleIdleMemoryTracker.CommitMaintenance(
                 DateTimeOffset.UtcNow);
-            if (cacheRelease.ReleasedAnything)
+            nextScheduleDelay = ResolveNextVisibleIdleMaintenanceDelay(
+                performance,
+                lyricsPendingDelay);
+            if (nextScheduleDelay is null)
             {
-                NoteQuiescenceWorkingSetTrimActivity();
+                _visibleIdleMemoryTracker.MarkEpisodeSettled();
             }
 
             Log(
@@ -5922,15 +5866,9 @@ public partial class App : Application
         {
             Interlocked.Exchange(ref _visibleIdleMemoryMaintenanceRunning, 0);
             if (_visibleIdleMemoryMaintenanceTimer is not null &&
-                shouldRescheduleForVisibleSession)
+                nextScheduleDelay is TimeSpan delay)
             {
-                EffectivePerformanceSettings effective =
-                    nextPerformance ?? PerformanceSettingsPolicy.Resolve(SettingsService.Settings);
-                if (ConfigureVisibleIdleMemoryTracker(effective))
-                {
-                    ScheduleVisibleIdleMemoryMaintenance(
-                        GetVisibleIdleMaintenanceScheduleDelay(effective));
-                }
+                ScheduleVisibleIdleMemoryMaintenance(delay);
             }
         }
     }
@@ -6041,6 +5979,7 @@ public partial class App : Application
         {
             app._visibleIdleMemoryMaintenanceTimer?.Stop();
         }
+        app.WidgetManager?.RefreshCompositorPressureSnapshot();
         app.RequestQuiescenceScheduleReconcile();
         if (app.WidgetManager is null ||
             app.WidgetManager
@@ -6305,6 +6244,7 @@ public partial class App : Application
         if (IsShuttingDown) return;
         CancelBackgroundMemoryCleanupDelay();
         App app = Current;
+        app.WidgetManager?.RefreshCompositorPressureSnapshot();
         app.RequestQuiescenceScheduleReconcile();
         EffectivePerformanceSettings performance =
             PerformanceSettingsPolicy.Resolve(app.SettingsService.Settings);
@@ -6542,8 +6482,6 @@ public partial class App : Application
                     continue;
                 }
 
-                activityBackoffAttempt = 0;
-
                 if (dueStages.HasFlag(
                         BackgroundMemoryCleanupStage.SoftCache))
                 {
@@ -6616,6 +6554,22 @@ public partial class App : Application
                             continue;
                         }
 
+                        TimeSpan precheckCooldown = MemoryReclaimer.GetRemainingCooldown();
+                        if (precheckCooldown > TimeSpan.Zero)
+                        {
+                            state.DeepReclaimResult = nameof(MemoryReclaimStatus.SkippedCooldown);
+                            TimeSpan cooldownDelay = ResolveDeepReclaimCooldownRetryDelay(
+                                precheckCooldown,
+                                ++activityBackoffAttempt,
+                                BackgroundMemoryCleanupRetryDelaySeconds,
+                                BackgroundMemoryCleanupMaximumRetryDelaySeconds);
+                            LogVerbose(
+                                $"[Memory] Background deep cleanup waiting for cooldown " +
+                                $"generation={generation} waitSeconds={cooldownDelay.TotalSeconds:F1}");
+                            await Task.Delay(cooldownDelay, cancellationToken);
+                            continue;
+                        }
+
                         PerformanceLogger.Mark(
                             "BackgroundMemoryDeepReclaimTriggered",
                             $"generation={generation}");
@@ -6628,11 +6582,11 @@ public partial class App : Application
                         {
                             state.ActivityRetryCount++;
                             activityBackoffAttempt++;
-                            TimeSpan retryDelay =
-                                MemoryCleanupPolicy.GetCappedBackgroundRetryDelay(
-                                    activityBackoffAttempt,
-                                    BackgroundMemoryCleanupRetryDelaySeconds,
-                                    BackgroundMemoryCleanupMaximumRetryDelaySeconds);
+                            TimeSpan retryDelay = ResolveDeepReclaimCooldownRetryDelay(
+                                MemoryReclaimer.GetRemainingCooldown(),
+                                activityBackoffAttempt,
+                                BackgroundMemoryCleanupRetryDelaySeconds,
+                                BackgroundMemoryCleanupMaximumRetryDelaySeconds);
                             await Task.Delay(retryDelay, cancellationToken);
                             continue;
                         }
@@ -7009,6 +6963,15 @@ public partial class App : Application
             CompleteWorkingSetTrim(workingSetTrimmed, triggerReason);
         }
 
+        if (reclaimResult.Status is MemoryReclaimStatus.SkippedCooldown
+            or MemoryReclaimStatus.SkippedInProgress)
+        {
+            LogVerbose(
+                $"[Memory] Deep finalizer cleanup deferred " +
+                $"status={reclaimResult.Status} reason={triggerReason}");
+            return false;
+        }
+
         MemoryCleanupDiagnosticSnapshot after = CaptureMemoryCleanupDiagnosticSnapshot();
         Log(
             $"[Memory] Deep finalizer cleanup completed " +
@@ -7132,6 +7095,7 @@ public partial class App : Application
         {
             return;
         }
+
         MemoryCleanupDiagnosticSnapshot after = CaptureMemoryCleanupDiagnosticSnapshot();
         Log(
             $"[Memory] Heavy-operation deep cleanup completed " +
@@ -7229,8 +7193,15 @@ public partial class App : Application
 
     private async void ExitApplication()
     {
-        Log("ExitApplication invoked");
-        await ShutdownApplicationAsync();
+        try
+        {
+            Log("ExitApplication invoked");
+            await ShutdownApplicationAsync();
+        }
+        catch (Exception ex)
+        {
+            Log($"[Shutdown] ExitApplication failed: {ex}");
+        }
     }
 
     /// <summary>
@@ -7452,7 +7423,12 @@ public partial class App : Application
                 _displayTopologyTransitionCoordinator = null;
             }),
             ShutdownStep.Sync("lifecycle-watcher", () => { _lifecycleRecoveryWatcher?.Dispose(); _lifecycleRecoveryWatcher = null; }),
-            ShutdownStep.Sync("hook-watchdog", () => { _hookHealthWatchdog?.Dispose(); _hookHealthWatchdog = null; }),
+            ShutdownStep.Sync("hook-watchdog", () =>
+            {
+                _hookHealthWatchdog?.Dispose();
+                _hookHealthWatchdog = null;
+                ShellContextMenuProxy.Shutdown();
+            }),
             ShutdownStep.Sync("diagnostics", () => { _diagnosticsService?.Dispose(); _diagnosticsService = null; }),
             ShutdownStep.Bounded("quick-capture", () =>
             {
@@ -7466,10 +7442,12 @@ public partial class App : Application
                 if (DesktopAutoOrganizationWatcher is not null)
                 {
                     DesktopAutoOrganizationWatcher.ItemOrganized -= ShowDesktopAutoOrganizationNotification;
+                    DesktopAutoOrganizationWatcher.ShortcutAutoUpdated -= ShowDesktopShortcutAutoUpdateNotification;
                     DesktopAutoOrganizationWatcher.Dispose();
                     DesktopAutoOrganizationWatcher = null;
                 }
             }),
+            ShutdownStep.Sync("uiaccess-relay", () => { _uiAccessRelayService?.Dispose(); _uiAccessRelayService = null; }),
             ShutdownStep.Sync("desktop-activation", () => { DesktopDoubleClickActivationService?.Dispose(); DesktopDoubleClickActivationService = null; }),
             ShutdownStep.Bounded("todo-reminders", () =>
                 _featureRuntimes?.DisposeAsync(TodoRemindersFeatureRuntimeId) ?? Task.CompletedTask,
@@ -7545,6 +7523,9 @@ public partial class App : Application
                 if (!await SettingsService.FlushPendingSaveAsync(notifySubscribers: false))
                     throw new IOException("Final settings flush failed.");
             }, shutdownGrace),
+            ShutdownStep.Bounded("no-thumbnail-ledger-flush", () =>
+                Task.Run(() => ShellNoThumbnailLedger.Current.FlushIfDirty()),
+                TimeSpan.FromSeconds(2)),
             ShutdownStep.Sync("app-subscriptions", () =>
             {
                 SettingsService.PersistenceFailed -= OnSettingsPersistenceFailed;
@@ -7656,19 +7637,14 @@ public partial class App : Application
         try
         {
             _everythingSearchService ??= new EverythingSearchService(SettingsService);
-            _searchEngineService ??= new SearchEngineService(
-                SettingsService,
-                LocalizationService,
-                _everythingSearchService,
-                QuickCaptureService,
-                clipboardItemsProvider: GetClipboardItemsForSearchAsync,
-                frecencyBoostProvider: _searchHistoryService.GetFrecencyBoost);
+            _searchEngineService ??= CreateConfiguredSearchEngineService();
             _searchActionService ??= new SearchResultActionService(
                 SettingsService,
                 QuickCaptureService,
                 widgetId => WidgetManager is { } manager
                     ? manager.RefreshTodoWidgetAsync(widgetId)
-                    : Task.CompletedTask);
+                    : Task.CompletedTask,
+                (widgetId, filePath) => WidgetManager is { } mgr ? mgr.TryAttachLinkedFileToLiveTodoAsync(widgetId, filePath) : Task.FromResult<string?>(null));
 
             _searchSettings?.OnRuntimeChanged();
 
@@ -7775,6 +7751,7 @@ public partial class App : Application
 
     private Task ToggleClipboardQuickPastePopupAsync()
     {
+        PrefetchHotModulesOnCommittedWake();
         if (!UiDispatcherQueue.HasThreadAccess)
         {
             UiDispatcherQueue.TryEnqueue(() => _ = ToggleClipboardQuickPastePopupAsync());
@@ -7973,42 +7950,6 @@ public partial class App : Application
                 UiDispatch.RunOrDefer(ReconcileClipboardFeatureRuntime);
             }
         }
-    }
-
-    private void DisposeSearchServices()
-    {
-        _searchSettings?.OnRuntimeStopping();
-        var popup = _searchPopupWindow;
-        _searchPopupWindow = null;
-        if (popup is not null)
-        {
-            EnsureXamlLoopLifelineIfNoOtherWindows();
-            try
-            {
-                popup.Close();
-            }
-            catch (Exception ex)
-            {
-                Log($"[Search] Popup close failed during cleanup: {ex.Message}");
-            }
-        }
-
-        _fileMetaService?.Dispose();
-        _fileMetaService = null;
-        if (_searchHotkeyService is { } hotkeyService)
-        {
-            hotkeyService.RegistrationChanged -= OnSettingsIpcHotkeyRegistrationChanged;
-            hotkeyService.Dispose();
-        }
-        _searchHotkeyService = null;
-        _searchEngineService?.Dispose();
-        _searchEngineService = null;
-        _everythingSearchService = null;
-        _searchHistoryService = null;
-        _searchActionService = null;
-        _searchSettings?.OnRuntimeChanged();
-        Log("[Search] Services disposed");
-        ScheduleLightMemoryCleanup(completedHeavyOperation: true);
     }
 
     private void ToggleTheme()
