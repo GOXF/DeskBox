@@ -215,6 +215,8 @@ public static partial class ForkOrganizeModeText
         OneClickNothingBody,
         OneClickFailedTitle,
         OneClickFailedBody,
+        ShowPreviewTitle,
+        ShowPreviewDescription,
     }
 
     /// <summary>UI-culture lookup lives in Helpers/ForkOrganizeModeText.Culture.cs (no App globals in Services).</summary>
@@ -293,6 +295,11 @@ public static partial class ForkOrganizeModeText
                 "可以从托盘菜单「整理预览…」打开预览重试。",
                 "可以從系統匣選單「整理預覽…」開啟預覽重試。",
                 "Open Organize with preview… from the tray menu to try again."),
+            Key.ShowPreviewTitle => Pick("整理桌面前先显示预览", "整理桌面前先顯示預覽", "Show a preview before organizing"),
+            Key.ShowPreviewDescription => Pick(
+                "关闭时「整理桌面」一键完成；打开时先显示整理预览，确认后再整理。",
+                "關閉時「整理桌面」一鍵完成；開啟時先顯示整理預覽，確認後再整理。",
+                "Off: Organize desktop finishes in one click. On: the organize preview opens first and you confirm."),
             _ => key.ToString(),
         };
     }

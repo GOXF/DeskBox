@@ -18,6 +18,7 @@ public sealed partial class DesktopOrganizationSettingsSection
     private InfoBar? _forkHiddenItemsInfo;
     private InfoBar? _forkModeStatusInfo;
     private bool _forkOrganizeModeRefreshing;
+    private ToggleSwitch? _forkShowPreviewToggle;
 
     private void ForkOrganizeModeHost_Loaded(object sender, RoutedEventArgs e)
     {
@@ -80,6 +81,7 @@ public sealed partial class DesktopOrganizationSettingsSection
             Foreground = SecondaryTextBrush(),
             Visibility = Visibility.Collapsed
         });
+        ForkOrganizeModeHost.Children.Add(BuildForkShowPreviewCard());
         ForkOrganizeModeHost.Children.Add(_forkHiddenItemsInfo);
         ForkOrganizeModeHost.Children.Add(_forkModeStatusInfo);
     }
@@ -94,6 +96,11 @@ public sealed partial class DesktopOrganizationSettingsSection
         DesktopOrganizeMode mode = ForkOrganizeModeSettings.Load();
         _forkOrganizeModeRefreshing = true;
         _forkOrganizeModeCombo.SelectedIndex = mode == DesktopOrganizeMode.MapOnly ? 1 : 0;
+        if (_forkShowPreviewToggle is not null)
+        {
+            _forkShowPreviewToggle.IsOn = ForkOrganizePreviewSettings.LoadShowPreviewFirst();
+        }
+
         _forkOrganizeModeRefreshing = false;
         ApplyForkOrganizeModeDetails(mode);
     }
@@ -157,5 +164,43 @@ public sealed partial class DesktopOrganizationSettingsSection
                 : ForkOrganizeModeText.Key.SwitchedToMoveBody)
             : string.Empty;
         _forkModeStatusInfo.IsOpen = true;
+    }
+
+    private CommunityToolkit.WinUI.Controls.SettingsCard BuildForkShowPreviewCard()
+    {
+        _forkShowPreviewToggle = new ToggleSwitch { MinWidth = 0, OnContent = string.Empty, OffContent = string.Empty };
+        AutomationProperties.SetName(_forkShowPreviewToggle, ForkOrganizeModeText.Get(ForkOrganizeModeText.Key.ShowPreviewTitle));
+        _forkShowPreviewToggle.Toggled += ForkShowPreviewToggle_Toggled;
+        return new CommunityToolkit.WinUI.Controls.SettingsCard
+        {
+            Header = ForkOrganizeModeText.Get(ForkOrganizeModeText.Key.ShowPreviewTitle),
+            Description = ForkOrganizeModeText.Get(ForkOrganizeModeText.Key.ShowPreviewDescription),
+            HeaderIcon = new FontIcon { Glyph = "\uE7B3" },
+            HorizontalContentAlignment = HorizontalAlignment.Right,
+            Content = _forkShowPreviewToggle
+        };
+    }
+
+    private void ForkShowPreviewToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_forkOrganizeModeRefreshing || _forkShowPreviewToggle is null)
+        {
+            return;
+        }
+
+        bool wanted = _forkShowPreviewToggle.IsOn;
+        if (!ForkOrganizePreviewSettings.TrySave(wanted))
+        {
+            _forkOrganizeModeRefreshing = true;
+            _forkShowPreviewToggle.IsOn = !wanted;
+            _forkOrganizeModeRefreshing = false;
+            if (_forkModeStatusInfo is not null)
+            {
+                _forkModeStatusInfo.Severity = InfoBarSeverity.Error;
+                _forkModeStatusInfo.Title = ForkOrganizeModeText.Get(ForkOrganizeModeText.Key.SaveFailed);
+                _forkModeStatusInfo.Message = string.Empty;
+                _forkModeStatusInfo.IsOpen = true;
+            }
+        }
     }
 }
