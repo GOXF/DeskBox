@@ -24,6 +24,13 @@ public partial class App
             return;
         }
 
+        // 「整理桌面前先显示预览」 on: behave like upstream and open the preview.
+        if (ForkOrganizePreviewSettings.LoadShowPreviewFirst())
+        {
+            OpenDesktopOrganizationPreview(ownerHwnd);
+            return;
+        }
+
         _ = OrganizeDesktopOneClickAsync(ownerHwnd);
     }
 
