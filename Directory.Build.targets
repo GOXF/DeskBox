@@ -82,6 +82,6 @@
     </ItemGroup>
   </Target>
   <PropertyGroup>
-    <NuGetLockFilePath Condition="'$(PublishAot)' == 'true'">$(MSBuildProjectDirectory)\packages.aot.lock.json</NuGetLockFilePath>
+    <NuGetLockFilePath Condition="'$(PublishAot)' == 'true' and '$(IsTestProject)' != 'true'">$(MSBuildProjectDirectory)\packages.aot.lock.json</NuGetLockFilePath>
   </PropertyGroup>
 </Project>
