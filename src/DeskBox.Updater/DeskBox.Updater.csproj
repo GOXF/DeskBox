@@ -24,6 +24,7 @@
        compiles none of the app's other sources. -->
   <ItemGroup>
     <Compile Include="..\DeskBox\Platform\AuthenticodeTrustVerifier.cs" Link="Platform\AuthenticodeTrustVerifier.cs" />
+    <Compile Include="..\DeskBox\Platform\ForkInstallerTrust.cs" Link="Platform\ForkInstallerTrust.cs" />
     <Compile Include="..\DeskBox\Platform\ShellUnelevatedLaunch.cs" Link="Platform\ShellUnelevatedLaunch.cs" />
     <Compile Include="..\DeskBox\Platform\PackagedUnelevatedRelaunch.cs" Link="Platform\PackagedUnelevatedRelaunch.cs" />
   </ItemGroup>

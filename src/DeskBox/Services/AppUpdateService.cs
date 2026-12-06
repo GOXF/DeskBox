@@ -110,7 +110,7 @@ public sealed partial class AppUpdateService : IAppUpdateService
             ? DeskBoxDataPathService.Current.UpdatesDirectory
             : updateRootPath;
         _blockedVersionsPath = Path.Combine(_updateRootPath, BlockedVersionsFileName);
-        _installerSignatureVerifier = installerSignatureVerifier ?? AuthenticodeTrustVerifier.VerifyFile;
+        _installerSignatureVerifier = installerSignatureVerifier ?? ForkInstallerTrust.VerifyFile; // GOXF fork: unsigned fork installers (see ForkInstallerTrust)
     }
 
     public AppUpdateCheckResult? LastCheckResult { get; private set; }

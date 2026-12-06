@@ -172,7 +172,7 @@ internal static class Program
         if (!VerifyAndLockInstallerBeforeLaunch(
                 options.InstallerPath,
                 options.ExpectedSha256,
-                DeskBox.UpdaterPlatform.AuthenticodeTrustVerifier.VerifyFile,
+                DeskBox.UpdaterPlatform.ForkInstallerTrust.VerifyFile, // GOXF fork
                 out DeskBox.UpdaterPlatform.AuthenticodeVerificationResult signatureVerification,
                 out FileStream? lockedInstallerStream))
         {
@@ -795,7 +795,7 @@ internal static class Program
         VerifyInstallerIntegrityBeforeLaunch(
             installerPath,
             expectedSha256,
-            static path => DeskBox.UpdaterPlatform.AuthenticodeTrustVerifier.VerifyFile(path),
+            static path => DeskBox.UpdaterPlatform.ForkInstallerTrust.VerifyFile(path), // GOXF fork
             out _);
 
     internal static bool VerifyInstallerIntegrityBeforeLaunch(
