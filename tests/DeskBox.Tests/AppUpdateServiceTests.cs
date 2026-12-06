@@ -1089,7 +1089,7 @@ public sealed class AppUpdateServiceTests : IDisposable
         var manifest = new DeskBox.Models.AppUpdateManifest
         {
             Version = "1.6.3",
-            DownloadUrl = $"https://deskbox.fun/update/DeskBox_Setup_1.6.3_{arch}.exe",
+            DownloadUrl = $"https://github.com/GOXF/DeskBox/releases/download/v1.6.3/DeskBox_Setup_1.6.3_{arch}.exe" /* GOXF fork: only fork release URLs are trusted */,
             Sha256 = sha256,
             Size = payload.Length
         };
@@ -1106,7 +1106,7 @@ public sealed class AppUpdateServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task DownloadUpdateAsync_DefaultVerifierRejectsUnsignedInstallerAndCleansTempFile()
+    public async Task DownloadUpdateAsync_DefaultVerifierAcceptsUnsignedForkInstallerWithVerifiedSha256()
     {
         byte[] unsignedPayload = "MZ-unsigned-installer-bytes"u8.ToArray();
         string sha256 = Convert.ToHexString(SHA256.HashData(unsignedPayload));
@@ -1120,16 +1120,16 @@ public sealed class AppUpdateServiceTests : IDisposable
         AppUpdateDownloadResult result = await service.DownloadUpdateAsync(new AppUpdateManifest
         {
             Version = "1.6.3",
-            DownloadUrl = $"https://deskbox.fun/update/DeskBox_Setup_1.6.3_{arch}.exe",
+            DownloadUrl = $"https://github.com/GOXF/DeskBox/releases/download/v1.6.3/DeskBox_Setup_1.6.3_{arch}.exe" /* GOXF fork: only fork release URLs are trusted */,
             Sha256 = sha256,
             Size = unsignedPayload.Length
         });
 
-        Assert.False(result.Success);
-        Assert.Equal(AppUpdateDownloadFailureKind.SignatureInvalid, result.FailureKind);
-        Assert.Null(service.LastDownloadedInstallerPath);
-        string versionDir = Path.Combine(_tempRoot, "1.6.3");
-        Assert.Empty(Directory.EnumerateFiles(versionDir));
+        // GOXF fork (ForkInstallerTrust): fork installers are unsigned, so an
+        // unsigned payload whose SHA-256 matches the release is accepted.
+        // Foreign signatures / tampering stay rejected (ForkInstallerTrustTests).
+        Assert.True(result.Success);
+        Assert.NotNull(service.LastDownloadedInstallerPath);
     }
 
     [Fact]
@@ -1168,7 +1168,7 @@ public sealed class AppUpdateServiceTests : IDisposable
         {
             SchemaVersion = 1,
             Version = "1.6.3",
-            DownloadUrl = $"https://deskbox.fun/update/{fileName}",
+            DownloadUrl = $"https://github.com/GOXF/DeskBox/releases/download/v1.6.3/{fileName}" /* GOXF fork */,
             Sha256 = sha256,
             Size = payload.Length
         });
@@ -1212,7 +1212,7 @@ public sealed class AppUpdateServiceTests : IDisposable
         {
             SchemaVersion = 1,
             Version = "1.6.3",
-            DownloadUrl = $"https://deskbox.fun/update/DeskBox_Setup_1.6.3_{arch}.exe",
+            DownloadUrl = $"https://github.com/GOXF/DeskBox/releases/download/v1.6.3/DeskBox_Setup_1.6.3_{arch}.exe" /* GOXF fork: only fork release URLs are trusted */,
             Sha256 = sha256,
             Size = payload.Length
         });

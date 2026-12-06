@@ -1570,8 +1570,11 @@ public sealed class DesktopOrganizationTests : IDisposable
             DesktopPath = desktop,
             Items =
             [
+                // GOXF fork: two items per category (lone categories join Other, MinimumStandaloneCategoryItemCount = 2).
                 Snapshot("notes.docx", DesktopOrganizationCategoryIds.Documents, DesktopOrganizationSubtypeIds.Word, Path.Combine(desktop, "notes.docx")),
-                Snapshot("photo.png", DesktopOrganizationCategoryIds.Images, null, Path.Combine(desktop, "photo.png"))
+                Snapshot("notes2.docx", DesktopOrganizationCategoryIds.Documents, DesktopOrganizationSubtypeIds.Word, Path.Combine(desktop, "notes2.docx")),
+                Snapshot("photo.png", DesktopOrganizationCategoryIds.Images, null, Path.Combine(desktop, "photo.png")),
+                Snapshot("photo2.png", DesktopOrganizationCategoryIds.Images, null, Path.Combine(desktop, "photo2.png"))
             ]
         };
 
@@ -1613,6 +1616,9 @@ public sealed class DesktopOrganizationTests : IDisposable
         string imgFile = Path.Combine(desktop, "shot.png");
         File.WriteAllText(docFile, "doc");
         File.WriteAllText(imgFile, "png");
+        // GOXF fork: two items per category (lone categories join Other, MinimumStandaloneCategoryItemCount = 2).
+        File.WriteAllText(Path.Combine(desktop, "brief2.pdf"), "doc2");
+        File.WriteAllText(Path.Combine(desktop, "shot2.png"), "png2");
 
         var settings = new SettingsService(Path.Combine(_root, "undo-dir-settings"));
         var fileService = new FileService();
@@ -1723,8 +1729,11 @@ public sealed class DesktopOrganizationTests : IDisposable
             DesktopPath = desktop,
             Items =
             [
+                // GOXF fork: two items per category (lone categories join Other, MinimumStandaloneCategoryItemCount = 2).
                 Snapshot("a.pdf", DesktopOrganizationCategoryIds.Documents, DesktopOrganizationSubtypeIds.Pdf, Path.Combine(desktop, "a.pdf")),
-                Snapshot("b.png", DesktopOrganizationCategoryIds.Images, null, Path.Combine(desktop, "b.png"))
+                Snapshot("a2.pdf", DesktopOrganizationCategoryIds.Documents, DesktopOrganizationSubtypeIds.Pdf, Path.Combine(desktop, "a2.pdf")),
+                Snapshot("b.png", DesktopOrganizationCategoryIds.Images, null, Path.Combine(desktop, "b.png")),
+                Snapshot("b2.png", DesktopOrganizationCategoryIds.Images, null, Path.Combine(desktop, "b2.png"))
             ]
         };
 
