@@ -139,7 +139,7 @@ public sealed class DesktopOrganizationPlanner
 
             string displayName = categoryDisplayNameResolver(categoryId);
             // GOXF fork: a bucket whose category (or name) already has a widget joins it instead of a second one.
-            if (DesktopOrganizationCategoryReuse.FindExistingWidget(categoryId, displayName, items.Select(item => item.Extension), widgets, rules) is { } reuse)
+            if (DesktopOrganizationCategoryReuse.FindExistingWidget(categoryId, displayName, items.Select(item => item.Extension), widgets, rules, normalizedRoot) is { } reuse)
             {
                 if (!targets.TryGetValue(reuse.Id, out MutableTarget? reused))
                 {

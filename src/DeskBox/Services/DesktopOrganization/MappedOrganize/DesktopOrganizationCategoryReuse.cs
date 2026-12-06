@@ -27,7 +27,8 @@ public static class DesktopOrganizationCategoryReuse
         string displayName,
         IEnumerable<string> bucketExtensions,
         IReadOnlyCollection<WidgetConfig> widgets,
-        IReadOnlyCollection<DesktopOrganizationRule> rules)
+        IReadOnlyCollection<DesktopOrganizationRule> rules,
+        string? managedStorageRoot = null)
     {
         if (string.IsNullOrWhiteSpace(categoryId) || widgets is null || widgets.Count == 0)
         {
@@ -68,7 +69,33 @@ public static class DesktopOrganizationCategoryReuse
         return name.Length == 0
             ? null
             : eligible.Values.FirstOrDefault(widget =>
-                string.Equals(widget.Name?.Trim(), name, StringComparison.OrdinalIgnoreCase));
+                string.Equals(widget.Name?.Trim(), name, StringComparison.OrdinalIgnoreCase) &&
+                IsUnderManagedRoot(widget, managedStorageRoot));
+    }
+
+    /// <summary>
+    /// Same safety rule as upstream 1.6.3's implicit reuse: a widget is only
+    /// matched by display name when its folder lives under the managed storage
+    /// root, never an external folder that merely shares the name.
+    /// </summary>
+    private static bool IsUnderManagedRoot(WidgetConfig widget, string? managedStorageRoot)
+    {
+        if (string.IsNullOrWhiteSpace(managedStorageRoot))
+        {
+            return true;
+        }
+
+        try
+        {
+            string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(managedStorageRoot)) + Path.DirectorySeparatorChar;
+            string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(widget.MappedFolderPath!)) + Path.DirectorySeparatorChar;
+            return folder.StartsWith(root, StringComparison.OrdinalIgnoreCase) &&
+                   !string.Equals(folder, root, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
     }
 
     private static bool IsEligibleTarget(WidgetConfig? widget) =>
