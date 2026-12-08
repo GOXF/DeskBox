@@ -228,7 +228,7 @@ public sealed class ForkDevUpdateTests : IDisposable
         Assert.Equal(build.RepositoryRoot, startInfo.WorkingDirectory);
         Assert.Contains("-ExecutionPolicy Bypass", startInfo.Arguments, StringComparison.Ordinal);
         Assert.Contains($"-File \"{build.ScriptPath}\"", startInfo.Arguments, StringComparison.Ordinal);
-        Assert.Contains("-Branch dev", startInfo.Arguments, StringComparison.Ordinal);
+        Assert.Contains("-Branch goxf", startInfo.Arguments, StringComparison.Ordinal);
     }
 
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
