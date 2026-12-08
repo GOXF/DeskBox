@@ -1,10 +1,10 @@
 ﻿# GOXF fork：拉取最新测试代码，本地编译并运行 DeskBox（Debug）
 # 用法：在仓库根目录右键「使用 PowerShell 运行」，或：
-#   powershell -ExecutionPolicy Bypass -File .\scripts\fork-dev-update.ps1 [-Branch dev]
+#   powershell -ExecutionPolicy Bypass -File .\scripts\fork-dev-update.ps1 [-Branch goxf]
 # DeskBox 本地测试版的「更新并重启」也会调用本脚本（带 -GraceSeconds，先等 DeskBox 自己退出）。
 # 出错时窗口不会自动关闭，按回车后关闭。
 param(
-    [string]$Branch = "dev",
+    [string]$Branch = "goxf",
     [int]$GraceSeconds = 0
 )
 $ErrorActionPreference = "Stop"
@@ -75,7 +75,7 @@ try {
         $lnk.TargetPath = $exe.FullName
         $lnk.WorkingDirectory = $exe.DirectoryName
         $lnk.IconLocation = "$($exe.FullName),0"
-        $lnk.Description = "DeskBox 本地开发版（dev 分支 Debug 构建）"
+        $lnk.Description = "DeskBox 本地开发版（goxf 分支 Debug 构建）"
         $lnk.Save()
         Write-Host "==> 已更新桌面快捷方式：$lnkPath" -ForegroundColor Cyan
     }

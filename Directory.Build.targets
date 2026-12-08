@@ -33,7 +33,7 @@
   <!--
     GOXF fork: local test channel. Debug builds of DeskBox embed the git
     commit they were built from (AssemblyMetadata ForkGitSha / ForkGitBranch)
-    so the app can compare it with the tip of origin/dev. Failure-tolerant:
+    so the app can compare it with the tip of origin/goxf. Failure-tolerant:
     no git / not a clone => nothing embedded, the app then reads .git at
     runtime. Release / CI / installer builds skip it (opt in with
     /p:ForkEmbedGitInfo=true).

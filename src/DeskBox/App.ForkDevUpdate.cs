@@ -7,7 +7,7 @@ namespace DeskBox;
 /// GOXF/DeskBox fork: background loop of the local-test-build update channel.
 /// Only runs for a local dev build (<see cref="ForkDevBuildInfo.Current"/>):
 /// shortly after startup and then every 30 minutes it asks GitHub for the tip
-/// of GOXF/DeskBox's dev branch and, once per new commit, shows the same
+/// of GOXF/DeskBox's goxf branch and, once per new commit, shows the same
 /// style of update toast (tray balloon as fallback) the regular updater
 /// uses. Clicking it opens About, where "update and restart" lives.
 /// </summary>

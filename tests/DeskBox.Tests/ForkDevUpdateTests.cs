@@ -205,7 +205,7 @@ public sealed class ForkDevUpdateTests : IDisposable
             };
         }));
         ForkDevUpdateInfo? info = await ForkDevUpdateService.CheckAsync(LocalSha, ok, ForkDevUpdateService.DevBranchCommitApiUrl, CancellationToken.None);
-        Assert.Equal(new[] { "https://api.github.com/repos/GOXF/DeskBox/commits/dev" }, requested);
+        Assert.Equal(new[] { "https://api.github.com/repos/GOXF/DeskBox/commits/goxf" }, requested);
         Assert.True(info!.HasUpdate);
 
         using var rateLimited = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden)));
@@ -228,7 +228,7 @@ public sealed class ForkDevUpdateTests : IDisposable
         Assert.Equal(build.RepositoryRoot, startInfo.WorkingDirectory);
         Assert.Contains("-ExecutionPolicy Bypass", startInfo.Arguments, StringComparison.Ordinal);
         Assert.Contains($"-File \"{build.ScriptPath}\"", startInfo.Arguments, StringComparison.Ordinal);
-        Assert.Contains("-Branch dev", startInfo.Arguments, StringComparison.Ordinal);
+        Assert.Contains("-Branch goxf", startInfo.Arguments, StringComparison.Ordinal);
     }
 
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler

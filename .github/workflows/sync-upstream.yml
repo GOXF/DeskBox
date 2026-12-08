@@ -1,12 +1,24 @@
+# 二开同步上游（模板，见 ai-workflow docs/fork-sync.md）
+# 拷到 goxf 分支的 .github/workflows/sync-upstream.yml，只改下面 env 两行。
+# 做两件事：① 上游默认分支 force 镜像到 main；② 在 sync/upstream 分支把上游合进 goxf，
+# 干净就开 PR「同步上游 <短 sha>」，冲突就开 Issue 并标红。不直接推 goxf。
 name: Sync upstream
 
 on:
   schedule:
-    - cron: '17 */6 * * *'   # 每 6 小时检查一次上游
+    - cron: '17 */6 * * *'   # 每 6 小时，避开整点高峰
   workflow_dispatch:
+
+env:
+  UPSTREAM_REPO: Tianyu199509/DeskBox  # 上游仓库
+  UPSTREAM_BRANCH: main          # 上游默认分支
+  MIRROR_BRANCH: main            # 本仓库的只读镜像分支
+  CUSTOM_BRANCH: goxf            # 定制分支（默认分支）
+  SYNC_BRANCH: sync/upstream     # 合并用的临时分支
 
 permissions:
   contents: write
+  pull-requests: write
   issues: write
 
 concurrency:
@@ -16,47 +28,68 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
-          ref: custom
+          ref: ${{ env.CUSTOM_BRANCH }}
           fetch-depth: 0
-          token: ${{ secrets.SYNC_TOKEN || github.token }}
+          # 上游改了 .github/workflows/ 时 GITHUB_TOKEN 推不上去，配了 SYNC_PAT 就用它
+          token: ${{ secrets.SYNC_PAT || github.token }}
 
-      - name: Fetch upstream
+      - name: 取上游
+        id: up
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote add upstream https://github.com/Tianyu199509/DeskBox.git
-          git fetch upstream main
-          git fetch origin main
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          if ! git fetch --no-tags upstream "+refs/heads/${UPSTREAM_BRANCH}:refs/remotes/upstream/${UPSTREAM_BRANCH}"; then
+            echo "::warning::上游 ${UPSTREAM_REPO} 取不到（删了、改名或网络问题），本次跳过"
+            echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # 和本仓库没有共同历史：上游地址可能被别人接管，拒绝同步
+          if ! git merge-base HEAD "upstream/${UPSTREAM_BRANCH}" >/dev/null; then
+            echo "::error::上游和本仓库没有共同历史，拒绝同步"; exit 1
+          fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse --short "upstream/${UPSTREAM_BRANCH}")" >> "$GITHUB_OUTPUT"
 
-      - name: Mirror upstream/main -> main
+      - name: 镜像上游到 main
+        if: steps.up.outputs.ok == 'true'
         run: |
-          if [ "$(git rev-parse upstream/main)" != "$(git rev-parse origin/main)" ]; then
-            git push --force origin upstream/main:refs/heads/main
+          git fetch --no-tags origin "+refs/heads/${MIRROR_BRANCH}:refs/remotes/origin/${MIRROR_BRANCH}" || true
+          if [ "$(git rev-parse "upstream/${UPSTREAM_BRANCH}")" = "$(git rev-parse -q --verify "origin/${MIRROR_BRANCH}" || true)" ]; then
+            echo "${MIRROR_BRANCH} 已是最新"
           else
-            echo "main 已是最新"
+            git push --force origin "upstream/${UPSTREAM_BRANCH}:refs/heads/${MIRROR_BRANCH}"
           fi
 
-      - name: Merge upstream into custom
+      - name: 合进定制分支（开 PR 或报冲突）
+        if: steps.up.outputs.ok == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.SYNC_PAT || github.token }}
+          SHA: ${{ steps.up.outputs.sha }}
         run: |
-          if git merge-base --is-ancestor upstream/main HEAD; then
-            echo "custom 已包含上游最新提交"
-            exit 0
+          if git merge-base --is-ancestor "upstream/${UPSTREAM_BRANCH}" HEAD; then
+            echo "${CUSTOM_BRANCH} 已包含上游最新提交"; exit 0
           fi
-          if git merge --no-edit upstream/main -m "chore: 同步上游 $(git rev-parse --short upstream/main)"; then
-            git push origin HEAD:custom
+          git checkout -B "${SYNC_BRANCH}"
+          if git merge --no-ff --no-edit "upstream/${UPSTREAM_BRANCH}" -m "同步上游 ${SHA}"; then
+            git push --force origin "HEAD:refs/heads/${SYNC_BRANCH}"
+            open=$(gh pr list --head "${SYNC_BRANCH}" --base "${CUSTOM_BRANCH}" --state open --json number --jq 'length')
+            if [ "$open" = "0" ]; then
+              gh pr create --head "${SYNC_BRANCH}" --base "${CUSTOM_BRANCH}" --title "同步上游 ${SHA}" \
+                --body "自动把 ${UPSTREAM_REPO}@${UPSTREAM_BRANCH} 合进 ${CUSTOM_BRANCH}。合并用 merge.py --method merge（保留上游提交，不 squash）。合前对一遍 CUSTOMIZATIONS.md。GITHUB_TOKEN 开的 PR 不会自动触发 CI，需要时手动 re-run。"
+            else
+              echo "同步 PR 已开着，只更新了分支"
+              pr=$(gh pr list --head "${SYNC_BRANCH}" --base "${CUSTOM_BRANCH}" --state open --json number --jq '.[0].number')
+              gh pr edit "$pr" --title "同步上游 ${SHA}" || true
+            fi
           else
             git merge --abort
-            title="上游同步冲突：需要手动合并 $(git rev-parse --short upstream/main)"
-            # fork 默认关闭 Issues 时这里会跳过，失败的运行本身会发邮件提醒
-            if ! gh issue list --state open --search "上游同步冲突 in:title" --json number --jq '.[0].number' 2>/dev/null | grep -q .; then
-              gh issue create --title "$title" --body "自动把 upstream/main 合并进 custom 时有冲突。本地处理：
-          git fetch upstream && git checkout custom && git merge upstream/main
-          解决冲突后 git push origin custom" || true
+            title="上游同步冲突 ${SHA}"
+            if [ -z "$(gh issue list --state open --search "上游同步冲突 in:title" --json number --jq '.[0].number' 2>/dev/null)" ]; then
+              gh issue create --title "$title" --body "自动把 ${UPSTREAM_REPO}@${UPSTREAM_BRANCH} 合进 ${CUSTOM_BRANCH} 有冲突。处理：从 ${CUSTOM_BRANCH} 开分支，git merge upstream/${UPSTREAM_BRANCH}，按 CUSTOMIZATIONS.md 解决冲突，开 PR 回 ${CUSTOM_BRANCH}。" || true
             fi
-            exit 1
+            echo "::error::合并上游有冲突，见 Issue「${title}」"; exit 1
           fi

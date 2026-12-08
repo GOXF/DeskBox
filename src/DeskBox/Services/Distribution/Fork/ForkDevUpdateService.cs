@@ -17,13 +17,13 @@ public sealed record ForkDevUpdateInfo(
 /// <summary>
 /// GOXF/DeskBox fork: "local test build" update channel. Only active for a
 /// <see cref="ForkDevBuildInfo.Current"/> local dev build; asks GitHub
-/// (anonymous) for the tip of GOXF/DeskBox's dev branch and, on request,
+/// (anonymous) for the tip of GOXF/DeskBox's goxf branch and, on request,
 /// hands over to scripts/fork-dev-update.ps1 (pull → Debug build → relaunch).
 /// Every network failure yields null: this channel never surfaces errors.
 /// </summary>
 public static class ForkDevUpdateService
 {
-    public const string DevBranchCommitApiUrl = "https://api.github.com/repos/GOXF/DeskBox/commits/dev";
+    public const string DevBranchCommitApiUrl = "https://api.github.com/repos/GOXF/DeskBox/commits/goxf";
     public static readonly TimeSpan CheckInterval = TimeSpan.FromMinutes(30);
 
     private static readonly HttpClient s_httpClient = CreateHttpClient();
@@ -67,7 +67,7 @@ public static class ForkDevUpdateService
         }
         catch (Exception ex)
         {
-            App.Log($"[DevUpdate] dev branch check skipped: {ex.GetType().Name}");
+            App.Log($"[DevUpdate] goxf branch check skipped: {ex.GetType().Name}");
             return null;
         }
     }
