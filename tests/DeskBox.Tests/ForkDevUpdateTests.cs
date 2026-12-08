@@ -205,7 +205,7 @@ public sealed class ForkDevUpdateTests : IDisposable
             };
         }));
         ForkDevUpdateInfo? info = await ForkDevUpdateService.CheckAsync(LocalSha, ok, ForkDevUpdateService.DevBranchCommitApiUrl, CancellationToken.None);
-        Assert.Equal(new[] { "https://api.github.com/repos/GOXF/DeskBox/commits/dev" }, requested);
+        Assert.Equal(new[] { "https://api.github.com/repos/GOXF/DeskBox/commits/goxf" }, requested);
         Assert.True(info!.HasUpdate);
 
         using var rateLimited = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden)));

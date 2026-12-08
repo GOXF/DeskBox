@@ -24,7 +24,7 @@ public sealed record ForkDevBuild(string RepositoryRoot, string LocalSha, string
 public static partial class ForkDevBuildInfo
 {
     public static readonly string ScriptRelativePath = Path.Combine("scripts", "fork-dev-update.ps1");
-    public const string DevBranch = "dev";
+    public const string DevBranch = "goxf";
     public const string ShaMetadataKey = "ForkGitSha";
     public const string BranchMetadataKey = "ForkGitBranch";
 
