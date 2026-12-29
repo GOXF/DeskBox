@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     branches:
-      - main
+      - goxf
   pull_request:
 
 # GOXF fork: same branch / PR new push cancels the old run
