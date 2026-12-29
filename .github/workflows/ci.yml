@@ -294,9 +294,17 @@ jobs:
   # GOXF fork (2026-12-29): one summary check (done / ci-done) from GOXF/ai-workflow ci-merge.
   # No ci-gate / ci-plan here: every job needs Windows (bots run Linux, so no bot self-test to trust),
   # and the critical path is one test-project compile (~9 min) that each extra shard would repeat.
+  # GOXF fork (2026-12-29): summary is an allow-list (same as sub2api-hark#49 fd36326): every job must be success, or explicitly
+  # skipped (gate skip / condition not met). The old deny-list (no failure/cancelled => green) reported green when a job was never picked up.
   done:
     needs: [checks, rust-native, build-test, build-app, variant-compile]
     if: always()
     uses: GOXF/ai-workflow/.github/workflows/ci-merge.yml@hark/ci-sched
     with:
-      result: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
+      result: >-
+        ${{ needs.checks.result == 'success'
+        && needs.rust-native.result == 'success'
+        && needs.build-test.result == 'success'
+        && needs.build-app.result == 'success'
+        && needs.variant-compile.result == 'success'
+        && 'success' || 'failure' }}
