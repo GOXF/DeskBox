@@ -290,3 +290,13 @@ jobs:
       - name: Verify Native AOT smoke harness compilation
         if: matrix.variant == 'AotSmoke'
         run: dotnet build .\src\DeskBox\DeskBox.csproj -t:PrepareForBuild,ResolveReferences,PrepareResources,Compile --configuration Release --no-restore --no-dependencies -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:DeskBoxAotSmokeHarness=true -p:DefineConstants="DISABLE_XAML_GENERATED_MAIN%3BDESKBOX_NATIVE_AOT%3BDESKBOX_AOT_SMOKE_HARNESS" -p:IntermediateOutputPath=obj\x64\Release-AotSmoke\net10.0-windows10.0.22621.0\win-x64\ -v:minimal
+
+  # GOXF fork (2026-12-29): one summary check (done / ci-done) from GOXF/ai-workflow ci-merge.
+  # No ci-gate / ci-plan here: every job needs Windows (bots run Linux, so no bot self-test to trust),
+  # and the critical path is one test-project compile (~9 min) that each extra shard would repeat.
+  done:
+    needs: [checks, rust-native, build-test, build-app, variant-compile]
+    if: always()
+    uses: GOXF/ai-workflow/.github/workflows/ci-merge.yml@hark/ci-sched
+    with:
+      result: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
